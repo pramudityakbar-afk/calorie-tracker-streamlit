@@ -15,6 +15,34 @@ supabase = create_client(
 
 if "user" not in st.session_state:
     st.session_state.user = None
+if "access_token" not in st.session_state:
+    st.session_state.access_token = None
+if "refresh_token" not in st.session_state:
+    st.session_state.refresh_token = None
+
+# Streamlit reruns the script after every button click.
+# We store and restore the Supabase session so Row Level Security still sees auth.uid().
+def restore_supabase_session():
+    if st.session_state.access_token and st.session_state.refresh_token:
+        try:
+            supabase.auth.set_session(
+                st.session_state.access_token,
+                st.session_state.refresh_token,
+            )
+        except Exception:
+            st.session_state.user = None
+            st.session_state.access_token = None
+            st.session_state.refresh_token = None
+
+
+def save_supabase_session(auth_result):
+    session = getattr(auth_result, "session", None)
+    if session:
+        st.session_state.access_token = session.access_token
+        st.session_state.refresh_token = session.refresh_token
+
+
+restore_supabase_session()
 
 
 USERNAME_DOMAIN = "calorietracker.app"
@@ -47,6 +75,7 @@ def sign_up(username: str, password: str):
         "password": password,
     })
 
+    save_supabase_session(result)
     user = result.user
 
     if user:
@@ -67,6 +96,7 @@ def login(username: str, password: str):
         "password": password,
     })
 
+    save_supabase_session(result)
     st.session_state.user = result.user
     return result
 
@@ -74,6 +104,8 @@ def login(username: str, password: str):
 def logout():
     supabase.auth.sign_out()
     st.session_state.user = None
+    st.session_state.access_token = None
+    st.session_state.refresh_token = None
     st.rerun()
 
 
@@ -206,9 +238,13 @@ else:
 
             if submitted:
                 if food_name.strip() and kcal > 0:
-                    add_food(user.id, food_name, kcal, protein, carbs, fat)
-                    st.success("Food saved.")
-                    st.rerun()
+                    try:
+                        add_food(user.id, food_name, kcal, protein, carbs, fat)
+                        st.success("Food saved.")
+                        st.rerun()
+                    except Exception as e:
+                        st.error(f"Could not save food: {e}")
+                        st.info("If this mentions row-level security or permission denied, log out and log in again after redeploying this fixed version.")
                 else:
                     st.warning("Food name and calories are required.")
 
@@ -261,9 +297,13 @@ else:
 
             if st.button("Save Meal"):
                 if weight_g > 0:
-                    add_meal(user.id, selected_food, weight_g, meal_type, log_date)
-                    st.success("Meal saved.")
-                    st.rerun()
+                    try:
+                        add_meal(user.id, selected_food, weight_g, meal_type, log_date)
+                        st.success("Meal saved.")
+                        st.rerun()
+                    except Exception as e:
+                        st.error(f"Could not save meal: {e}")
+                        st.info("If this mentions row-level security or permission denied, log out and log in again after redeploying this fixed version.")
                 else:
                     st.warning("Please input weight.")
 
